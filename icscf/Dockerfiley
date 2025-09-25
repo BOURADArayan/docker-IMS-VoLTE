@@ -1,0 +1,27 @@
+FROM debian:12
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Installer les paquets nécessaires
+RUN apt-get update && apt-get -y upgrade \
+    && apt-get install -y git gcc flex bison libmariadb-dev libmariadb-dev-compat make libssl-dev \
+       libcurl4-openssl-dev libxml2-dev libpcre3-dev mariadb-client ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Télécharger Kamailio 4.3 (branche spécifique, depth=1 pour accélérer)
+WORKDIR /usr/local/src/kamailio
+RUN git clone --depth 1 --branch 4.3 https://github.com/kamailio/kamailio.git kamailio
+
+# Se placer dans le répertoire réel des sources
+WORKDIR /usr/local/src/kamailio/kamailio/kamailio
+
+# PATCH pour MySQL (supprimer ptr->con->reconnect qui n'existe plus)
+RUN sed -i 's/ptr->con->reconnect = 1;//g' modules/db_mysql/km_my_con.c \
+    && sed -i 's/ptr->con->reconnect = 0;//g' modules/db_mysql/km_my_con.c || true
+
+# Compiler Kamailio avec les modules I-CSCF nécessaires
+RUN make include_modules="db_mysql ims_usrloc_pcscf ims_registrar_pcscf ims_auth ims_charging ims_icscf ims_isc ims_qos ims_registrar_scscf ims_usrloc_scscf dialog_ng cdp cdp_avp" \
+    && make all \
+    && make install
+
+# Commande de démarrage
+ENTRYPOINT ["/usr/local/sbin/kamailio","-f","/usr/local/etc/kamailio/kamailio-icscf.cfg","-D"]
